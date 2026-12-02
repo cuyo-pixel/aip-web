@@ -12,10 +12,16 @@ const BINARY_EXTENSIONS = new Set([
   "exe", "dll", "so", "dylib", "bin",
 ]);
 const SKIP_DIRS = [".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next"];
+const HEADER = [
+  "# AIP 1.0 | {date}",
+  "# FORMAT: each file starts with [FILE:relative/path]; content follows until the next [FILE:] line. A content line starting with [FILE: is escaped as \\[FILE:.",
+  "# OUTPUT: return complete [FILE:path] blocks for changed files, no markdown fences, no diffs.",
+].join("\n");
 
 const packPanel = document.querySelector("#packPanel");
 const unpackPanel = document.querySelector("#unpackPanel");
 const tabs = [...document.querySelectorAll(".tab")];
+const dropzone = document.querySelector(".dropzone");
 const folderInput = document.querySelector("#folderInput");
 const fileInput = document.querySelector("#fileInput");
 const pickFiles = document.querySelector("#pickFiles");
@@ -34,6 +40,7 @@ const themeToggle = document.querySelector("#themeToggle");
 const langToggle = document.querySelector("#langToggle");
 
 let currentFiles = [];
+let pendingContent = null;
 let lang = detectLang();
 
 function setStatus(el, message, error = false) {
@@ -58,7 +65,12 @@ langToggle.addEventListener("click", () => {
 });
 
 function switchTab(name) {
-  for (const tab of tabs) tab.classList.toggle("active", tab.dataset.tab === name);
+  for (const tab of tabs) {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+  }
   packPanel.hidden = name !== "pack";
   unpackPanel.hidden = name !== "unpack";
 }
@@ -66,6 +78,17 @@ function switchTab(name) {
 for (const tab of tabs) {
   tab.addEventListener("click", () => switchTab(tab.dataset.tab));
 }
+
+tabs.forEach((tab, index) => {
+  tab.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const step = event.key === "ArrowRight" ? 1 : -1;
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    next.focus();
+    switchTab(next.dataset.tab);
+  });
+});
 
 function isSkipped(path) {
   const parts = path.split("/");
@@ -86,86 +109,148 @@ function humanSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-async function acceptFiles(fileListLike) {
-  const incoming = [...fileListLike];
-  currentFiles = [];
-  fileList.replaceChildren();
+function cleanPath(raw) {
+  const parts = raw.trim().replaceAll("\\", "/").split("/");
+  const out = [];
+  for (const part of parts) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      out.pop();
+      continue;
+    }
+    if (/^[a-zA-Z]:$/.test(part)) continue;
+    out.push(part.replace(/[\u0000-\u001f<>:"|?*]/g, "_"));
+  }
+  return out.join("/");
+}
 
+function escapeMarkers(text) {
+  return text.replace(/^\[FILE:/gm, "\\[FILE:");
+}
+
+function unescapeMarkers(text) {
+  return text.replace(/^\\\[FILE:/gm, "[FILE:");
+}
+
+function appendFileRow(parent, path, detail, binary) {
+  const row = document.createElement("div");
+  if (binary) row.className = "bin";
+  row.textContent = `${path} · ${detail}`;
+  parent.appendChild(row);
+}
+
+async function acceptFiles(incoming) {
+  const files = [];
+  const rows = document.createDocumentFragment();
   let skipped = 0;
   let totalBytes = 0;
+
+  const skip = (path, detail) => {
+    skipped += 1;
+    appendFileRow(rows, path, detail, true);
+  };
+
   for (const file of incoming) {
     const path = file.webkitRelativePath || file.name;
     const ext = path.split(".").pop()?.toLowerCase() ?? "";
 
-    if (isSkipped(path) || currentFiles.length >= MAX_FILES) {
+    if (isSkipped(path) || files.length >= MAX_FILES) {
       skipped += 1;
       continue;
     }
 
     if (file.size > MAX_BYTES) {
-      skipped += 1;
-      appendFileRow(path, t(lang, "aip.skippedSize", { size: humanSize(file.size) }), true);
+      skip(path, t(lang, "aip.skippedSize", { size: humanSize(file.size) }));
       continue;
     }
 
     if (totalBytes + file.size > MAX_TOTAL_BYTES) {
-      skipped += 1;
-      appendFileRow(path, t(lang, "aip.skippedTotal", { size: humanSize(MAX_TOTAL_BYTES) }), true);
+      skip(path, t(lang, "aip.skippedTotal", { size: humanSize(MAX_TOTAL_BYTES) }));
       continue;
     }
 
     if (BINARY_EXTENSIONS.has(ext)) {
-      skipped += 1;
-      appendFileRow(path, t(lang, "aip.skippedBinary"), true);
+      skip(path, t(lang, "aip.skippedBinary"));
       continue;
     }
 
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    if (looksBinary(bytes)) {
-      skipped += 1;
-      appendFileRow(path, t(lang, "aip.skippedBinary"), true);
-      continue;
-    }
-
-    let text;
     try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      skipped += 1;
-      appendFileRow(path, t(lang, "aip.skippedBinary"), true);
-      continue;
-    }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (looksBinary(bytes)) {
+        skip(path, t(lang, "aip.skippedBinary"));
+        continue;
+      }
 
-    currentFiles.push({ path, text, size: file.size });
-    totalBytes += file.size;
-    appendFileRow(path, humanSize(file.size), false);
+      let text;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } catch {
+        skip(path, t(lang, "aip.skippedBinary"));
+        continue;
+      }
+
+      files.push({ path, text: text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n") });
+      totalBytes += file.size;
+      appendFileRow(rows, path, humanSize(file.size), false);
+    } catch {
+      skip(path, t(lang, "aip.skippedFile"));
+    }
   }
 
-  packBtn.disabled = currentFiles.length === 0;
+  currentFiles = files;
+  fileList.replaceChildren(rows);
+
   let message;
-  if (currentFiles.length === 1) {
+  if (files.length === 1) {
     message = skipped
       ? t(lang, "aip.readySkippedOne", { s: skipped })
       : t(lang, "aip.readyOne");
   } else {
     message = skipped
-      ? t(lang, "aip.readySkipped", { n: currentFiles.length, s: skipped })
-      : t(lang, "aip.ready", { n: currentFiles.length });
+      ? t(lang, "aip.readySkipped", { n: files.length, s: skipped })
+      : t(lang, "aip.ready", { n: files.length });
   }
   setStatus(packMsg, message);
+  packBtn.disabled = files.length === 0;
 }
 
-function appendFileRow(path, detail, binary) {
-  const row = document.createElement("div");
-  row.className = binary ? "bin" : "";
-  row.textContent = `${path} · ${detail}`;
-  fileList.appendChild(row);
+async function handleFiles(input) {
+  const files = [...input.files];
+  input.value = "";
+  if (!files.length) return;
+
+  packBtn.disabled = true;
+  try {
+    await acceptFiles(files);
+  } catch (error) {
+    console.error(error);
+    setStatus(packMsg, t(lang, "aip.readError"), true);
+  } finally {
+    packBtn.disabled = currentFiles.length === 0;
+  }
 }
 
-folderInput.addEventListener("change", () => acceptFiles(folderInput.files));
-fileInput.addEventListener("change", () => acceptFiles(fileInput.files));
+folderInput.addEventListener("change", () => handleFiles(folderInput));
+fileInput.addEventListener("change", () => handleFiles(fileInput));
 pickFiles.addEventListener("click", () => fileInput.click());
+
+for (const type of ["dragenter", "dragover"]) {
+  dropzone.addEventListener(type, (event) => {
+    event.preventDefault();
+    dropzone.classList.add("over");
+  });
+}
+
+for (const type of ["dragleave", "drop"]) {
+  dropzone.addEventListener(type, (event) => {
+    event.preventDefault();
+    dropzone.classList.remove("over");
+  });
+}
+
+dropzone.addEventListener("drop", (event) => {
+  if (event.dataTransfer?.files?.length) acceptFiles(event.dataTransfer.files);
+});
 
 function download(blob, name) {
   const url = URL.createObjectURL(blob);
@@ -176,78 +261,126 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-packBtn.addEventListener("click", () => {
+packBtn.addEventListener("click", async () => {
   if (!currentFiles.length) return;
 
-  const stamp = new Date().toISOString();
-  const chunks = [
-    `# AIP 1.0 | ${stamp}\n`,
-    "# FORMAT: each file starts with [FILE:relative/path]; content follows verbatim until the next [FILE:] line.\n",
-    "# OUTPUT: return complete [FILE:path] blocks for changed files, no markdown fences, no diffs.\n",
-  ];
-  for (const file of currentFiles) {
-    chunks.push(`\n[FILE:${file.path}]\n${file.text.replace(/\n?$/, "\n")}`);
+  packBtn.disabled = true;
+  try {
+    const stamp = new Date().toISOString();
+    const blocks = currentFiles.map((file) => `[FILE:${file.path}]\n${escapeMarkers(file.text)}`);
+    const content = `${HEADER.replace("{date}", stamp)}\n\n${blocks.join("\n")}\n`;
+    const name = `project-${stamp.slice(0, 10)}.aip`;
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    download(blob, name);
+    setStatus(packMsg, t(lang, "aip.packed", { name, size: humanSize(blob.size) }));
+  } finally {
+    packBtn.disabled = false;
   }
-
-  const content = chunks.join("");
-  const name = `project-${stamp.slice(0, 10)}.aip`;
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-  download(blob, name);
-  setStatus(packMsg, t(lang, "aip.packed", { name, size: humanSize(blob.size) }));
 });
 
 pickAip.addEventListener("click", () => aipFile.click());
 
-aipFile.addEventListener("change", async () => {
-  const file = aipFile.files?.[0];
-  if (!file) return;
-  aipText.value = await file.text();
-  setStatus(unpackMsg, t(lang, "aip.loaded", { name: file.name }));
+aipText.addEventListener("input", () => {
+  pendingContent = null;
 });
 
-function parseAip(content) {
-  const marker = /^\[FILE:(.+?)\]\s*$/gm;
+aipFile.addEventListener("change", async () => {
+  const file = aipFile.files?.[0];
+  aipFile.value = "";
+  if (!file) return;
+
+  try {
+    pendingContent = await file.text();
+    aipText.value = pendingContent;
+    setStatus(unpackMsg, t(lang, "aip.loaded", { name: file.name }));
+  } catch (error) {
+    pendingContent = null;
+    console.error(error);
+    setStatus(unpackMsg, t(lang, "aip.readError"), true);
+  }
+});
+
+function parseAip(raw) {
+  const content = raw.replace(/\r\n?/g, "\n");
+  const marker = /^\[FILE:([^\]\n]+)\][ \t]*$/gm;
   const matches = [...content.matchAll(marker)];
+
+  if (!matches.length) return { files: [], skipped: 0 };
+  if (matches.length > MAX_FILES) {
+    return { error: "aip.tooMany", vars: { max: MAX_FILES } };
+  }
+
   const files = [];
+  const seen = new Set();
+  let skipped = 0;
+  let totalBytes = 0;
 
   for (let i = 0; i < matches.length; i += 1) {
     const start = matches[i].index + matches[i][0].length;
     const end = i + 1 < matches.length ? matches[i + 1].index : content.length;
     let body = content.slice(start, end);
-    body = body.replace(/^\r?\n/, "").replace(/\r?\n$/, "\n");
-    files.push({ path: matches[i][1].trim(), body });
+
+    if (body.startsWith("\n")) body = body.slice(1);
+    if (body.endsWith("\n")) body = body.slice(0, -1);
+
+    body = unescapeMarkers(body);
+    const path = cleanPath(matches[i][1]);
+    if (!path || seen.has(path)) {
+      skipped += 1;
+      continue;
+    }
+
+    totalBytes += new TextEncoder().encode(body).length;
+    if (totalBytes > MAX_TOTAL_BYTES) {
+      return { error: "aip.tooLarge", vars: { size: humanSize(MAX_TOTAL_BYTES) } };
+    }
+
+    seen.add(path);
+    files.push({ path, body });
   }
 
-  return files;
+  return { files, skipped };
 }
 
 unpackBtn.addEventListener("click", async () => {
-  const content = aipText.value.trim();
-  if (!content) {
+  const content = pendingContent ?? aipText.value;
+  if (!content.trim()) {
     setStatus(unpackMsg, t(lang, "aip.noContent"), true);
     return;
   }
 
-  const files = parseAip(content);
-  if (!files.length) {
+  const parsed = parseAip(content);
+  if (parsed.error) {
+    setStatus(unpackMsg, t(lang, parsed.error, parsed.vars), true);
+    return;
+  }
+
+  if (!parsed.files.length) {
     setStatus(unpackMsg, t(lang, "aip.noBlocks"), true);
     return;
   }
 
-  const zip = new JSZip();
-  for (const file of files) {
-    const safePath = file.path.replace(/^\/+/, "").replaceAll("..", "_");
-    zip.file(safePath, file.body);
-  }
+  unpackBtn.disabled = true;
+  try {
+    const zip = new JSZip();
+    for (const file of parsed.files) zip.file(file.path, file.body);
 
-  const blob = await zip.generateAsync({ type: "blob" });
-  download(blob, `restored-${new Date().toISOString().slice(0, 10)}.zip`);
-  setStatus(
-    unpackMsg,
-    files.length === 1
+    const blob = await zip.generateAsync({ type: "blob" });
+    download(blob, `restored-${new Date().toISOString().slice(0, 10)}.zip`);
+
+    let message = parsed.files.length === 1
       ? t(lang, "aip.unpackedOne", { size: humanSize(blob.size) })
-      : t(lang, "aip.unpacked", { n: files.length, size: humanSize(blob.size) })
-  );
+      : t(lang, "aip.unpacked", { n: parsed.files.length, size: humanSize(blob.size) });
+    if (parsed.skipped) {
+      message += ` · ${t(lang, "aip.skippedBlocks", { s: parsed.skipped })}`;
+    }
+    setStatus(unpackMsg, message);
+  } catch (error) {
+    console.error(error);
+    setStatus(unpackMsg, t(lang, "aip.unpackError"), true);
+  } finally {
+    unpackBtn.disabled = false;
+  }
 });
 
 copyPrompt.addEventListener("click", async () => {
@@ -256,20 +389,24 @@ copyPrompt.addEventListener("click", async () => {
     setStatus(promptMsg, t(lang, "aip.copied"));
   } catch {
     promptText.select();
-    document.execCommand("copy");
-    setStatus(promptMsg, t(lang, "aip.copied"));
+    const copied = document.execCommand("copy");
+    setStatus(
+      promptMsg,
+      copied ? t(lang, "aip.copied") : t(lang, "aip.copyFailed"),
+      !copied
+    );
   }
 });
 
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  themeToggle.textContent = theme === "amoled" ? "amoled" : "paper";
-  localStorage.setItem("aip-theme", theme);
+  const next = theme === "paper" ? "paper" : "amoled";
+  document.documentElement.dataset.theme = next;
+  themeToggle.textContent = next;
+  localStorage.setItem("aip-theme", next);
 }
 
 themeToggle.addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "amoled" ? "paper" : "amoled";
-  applyTheme(next);
+  applyTheme(document.documentElement.dataset.theme === "amoled" ? "paper" : "amoled");
 });
 
 syncLanguage();

@@ -30,11 +30,19 @@ const DICT = {
     "aip.skippedSize": "skipped · {size} > 2 MB",
     "aip.skippedTotal": "skipped · total limit {size}",
     "aip.skippedBinary": "skipped · binary",
+    "aip.skippedFile": "skipped · unreadable",
+    "aip.skippedBlocks": "{s} skipped",
+    "aip.readError": "could not read the file",
+    "aip.tooMany": "too many files (max {max})",
+    "aip.tooLarge": "content exceeds {size}",
+    "aip.unpackError": "could not build the zip",
+    "aip.copyFailed": "copy failed",
     "aip.prompt": `You are editing a project provided in AIP format.
 
 Format rules:
 - Each file begins with a line: [FILE:relative/path]
-- The lines until the next [FILE:...] line are that file's exact content.
+- The content runs until the next [FILE:...] line, minus one separator newline.
+- A content line that starts with [FILE: is escaped as \\[FILE: ; keep the escaping.
 - Paths are relative to the project root.
 - Binary files are omitted.
 
@@ -78,11 +86,19 @@ Response rules:
     "aip.skippedSize": "omitido · {size} > 2 MB",
     "aip.skippedTotal": "omitido · límite total {size}",
     "aip.skippedBinary": "omitido · binario",
+    "aip.skippedFile": "omitido · ilegible",
+    "aip.skippedBlocks": "{s} omitidos",
+    "aip.readError": "no se pudo leer el archivo",
+    "aip.tooMany": "demasiados archivos (máx. {max})",
+    "aip.tooLarge": "el contenido supera {size}",
+    "aip.unpackError": "no se pudo crear el zip",
+    "aip.copyFailed": "no se pudo copiar",
     "aip.prompt": `Vas a editar un proyecto entregado en formato AIP.
 
 Reglas del formato:
 - Cada archivo empieza con una línea: [FILE:ruta/relativa]
-- Las líneas hasta el siguiente [FILE:...] son el contenido exacto de ese archivo.
+- El contenido llega hasta el siguiente [FILE:...], menos un salto de línea separador.
+- Una línea de contenido que empieza por [FILE: se escapa como \\[FILE: ; conserva el escape.
 - Las rutas son relativas a la raíz del proyecto.
 - Los archivos binarios se omiten.
 
@@ -126,5 +142,4 @@ export function applyTranslations(lang) {
 
 export function setLang(lang) {
   localStorage.setItem("lang", lang);
-  applyTranslations(lang);
 }
