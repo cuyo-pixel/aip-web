@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" data-theme="amoled">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>aip — ai pack</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">aip<span class="cursor">_</span></div>
+    <div class="topbar-actions">
+      <button type="button" id="langToggle" class="ghost" title="English / Español">EN</button>
+      <button type="button" id="themeToggle" class="ghost">amoled</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <p class="eyebrow" data-i18n="aip.eyebrow">ai pack</p>
+    <h1 class="title" data-i18n="aip.title">pack a project for the AI</h1>
+    <p class="muted" data-i18n="aip.subtitle">One text file, no backend. Everything happens in your browser.</p>
+
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab active" data-tab="pack" role="tab" data-i18n="aip.tabPack">pack</button>
+      <button type="button" class="tab" data-tab="unpack" role="tab" data-i18n="aip.tabUnpack">unpack</button>
+    </div>
+
+    <section id="packPanel" class="panel">
+      <label class="dropzone" for="folderInput">
+        <strong data-i18n="aip.pickFolder">Select folder</strong>
+        <span class="muted" data-i18n="aip.dropHint">or drop files here</span>
+        <input id="folderInput" type="file" webkitdirectory multiple hidden>
+      </label>
+      <input id="fileInput" type="file" multiple hidden>
+      <div class="row">
+        <button type="button" id="pickFiles" class="ghost" data-i18n="aip.pickFiles">select files</button>
+        <button type="button" id="packBtn" class="primary" disabled data-i18n="aip.generate">generate .aip</button>
+      </div>
+      <p id="packMsg" class="status"></p>
+      <div id="fileList" class="file-list"></div>
+    </section>
+
+    <section id="unpackPanel" class="panel" hidden>
+      <label class="field">
+        <span data-i18n="aip.pasteLabel">paste .aip content</span>
+        <textarea id="aipText" rows="10" placeholder="[FILE:src/main.py]&#10;..."></textarea>
+      </label>
+      <div class="row">
+        <input id="aipFile" type="file" accept=".aip,.txt" hidden>
+        <button type="button" id="pickAip" class="ghost" data-i18n="aip.loadFile">load file</button>
+        <button type="button" id="unpackBtn" class="primary" data-i18n="aip.downloadZip">download zip</button>
+      </div>
+      <p id="unpackMsg" class="status"></p>
+    </section>
+
+    <section class="panel prompt-panel">
+      <p class="eyebrow" data-i18n="aip.promptEyebrow">prompt</p>
+      <h2 class="subtitle" data-i18n="aip.promptTitle">AI prompt</h2>
+      <p class="muted" data-i18n="aip.promptDesc">Copy this with the .aip file so the model knows the format and how to answer.</p>
+      <textarea id="promptText" rows="14" readonly></textarea>
+      <div class="row">
+        <button type="button" id="copyPrompt" class="ghost" data-i18n="aip.copyPrompt">copy prompt</button>
+      </div>
+      <p id="promptMsg" class="status"></p>
+    </section>
+  </main>
+
+  <script src="vendor/jszip.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
