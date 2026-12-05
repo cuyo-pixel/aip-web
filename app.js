@@ -411,3 +411,9 @@ themeToggle.addEventListener("click", () => {
 
 syncLanguage();
 applyTheme(localStorage.getItem("aip-theme") || "amoled");
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}

@@ -34,6 +34,7 @@ python3 -m http.server 8000
 ```
 
 Open `http://localhost:8000`. JSZip is vendored under `vendor/`; no network calls.
+The site installs as a PWA and works offline after the first visit.
 
 ## Deploy on Netlify
 

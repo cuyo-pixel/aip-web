@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the aip favicon set: black tile with a white line-art parcel."""
+"""Generate the aip icon set: black tile with a white line-art parcel."""
 
 from pathlib import Path
 
@@ -11,6 +11,7 @@ STROKE = 4.0
 BG = (0, 0, 0)
 FG = (255, 255, 255)
 RADIUS = 14.0
+MASKABLE_SCALE = 0.82
 
 # Isometric cube: top face A-B-C-D, three vertical edges, two bottom edges.
 A = (32.0, 11.0)
@@ -45,15 +46,25 @@ SVG = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {SIZE} {SIZE}" ro
 """
 
 
-def render(px: int) -> Image.Image:
-    scale = px / SIZE
+def render(px: int, rounded: bool = True, scale: float = 1.0) -> Image.Image:
+    k = (px / SIZE) * SS
     img = Image.new("RGBA", (px * SS, px * SS), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    k = scale * SS
-    draw.rounded_rectangle([0, 0, SIZE * k - 1, SIZE * k - 1], radius=RADIUS * k, fill=BG)
+    if rounded:
+        draw.rounded_rectangle([0, 0, SIZE * k - 1, SIZE * k - 1], radius=RADIUS * k, fill=BG)
+    else:
+        draw.rectangle([0, 0, SIZE * k, SIZE * k], fill=BG)
     width = max(1, round(STROKE * k))
+    mid = SIZE / 2
+
+    def pt(x: float, y: float) -> tuple[float, float]:
+        if scale != 1.0:
+            x = mid + (x - mid) * scale
+            y = mid + (y - mid) * scale
+        return x * k, y * k
+
     for points in STROKES:
-        pts = [(x * k, y * k) for x, y in points]
+        pts = [pt(x, y) for x, y in points]
         draw.line(pts, fill=FG, width=width, joint="curve")
         r = width / 2
         for x, y in pts:
@@ -66,6 +77,9 @@ def main() -> None:
     (root / "favicon.svg").write_text(SVG, encoding="utf-8")
     for name, px in (("favicon-32.png", 32), ("favicon-192.png", 192), ("apple-touch-icon.png", 180)):
         render(px).save(root / name)
+    render(192).save(root / "icon-192.png")
+    render(512).save(root / "icon-512.png")
+    render(512, rounded=False, scale=MASKABLE_SCALE).save(root / "icon-maskable-512.png")
     render(256).save(root / "favicon.ico", sizes=[(32, 32), (48, 48), (64, 64), (256, 256)])
     print("icons written to", root)
 
