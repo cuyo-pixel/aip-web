@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="aip package">
+  <rect width="64" height="64" rx="14" fill="#000000"/>
+  <g fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 11 L52 22 L32 33 L12 22 Z"/>
+    <path d="M12 22 V42 M32 33 V53 M52 22 V42"/>
+    <path d="M12 42 L32 53 L52 42"/>
+    <path d="M22 16.5 L42 27.5"/>
+  </g>
+</svg>
