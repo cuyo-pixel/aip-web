@@ -77,7 +77,6 @@ def main() -> None:
     (root / "favicon.svg").write_text(SVG, encoding="utf-8")
     for name, px in (("favicon-32.png", 32), ("favicon-192.png", 192), ("apple-touch-icon.png", 180)):
         render(px).save(root / name)
-    render(192).save(root / "icon-192.png")
     render(512).save(root / "icon-512.png")
     render(512, rounded=False, scale=MASKABLE_SCALE).save(root / "icon-maskable-512.png")
     render(256).save(root / "favicon.ico", sizes=[(32, 32), (48, 48), (64, 64), (256, 256)])
