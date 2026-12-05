@@ -158,6 +158,20 @@ textarea:focus { border-color: var(--accent); }
 .file-list div { padding: 4px 0; border-bottom: 1px solid var(--line); }
 .file-list .bin { color: var(--danger); }
 
+.footer { display: flex; justify-content: center; padding: 8px 20px 44px; }
+
+.gh-link {
+  display: inline-flex;
+  padding: 7px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  color: var(--muted);
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.gh-link:hover,
+.gh-link:focus-visible { color: var(--text); border-color: var(--line-strong); }
+
 @media (max-width: 640px) {
   .shell { padding: 24px 12px 60px; }
   .panel { padding: 16px; }

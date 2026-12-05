@@ -1,4 +1,4 @@
-const CACHE = "aip-v2";
+const CACHE = "aip-v3";
 const SHELL = [
   "/",
   "/index.html",
